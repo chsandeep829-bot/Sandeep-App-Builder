@@ -201,34 +201,6 @@ export default {
       });
     }
 
-    // Image generation uses the Cloudflare Workers AI binding; no browser API key is exposed.
-    if (url.pathname === "/api/images" && request.method === "POST") {
-      if (!env.AI || typeof env.AI.run !== "function") {
-        return response({ error: "Image generation is not enabled on this Worker yet. Redeploy with the Workers AI binding." }, 503, allowed);
-      }
-      const body = await request.json().catch(() => null);
-      const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
-      if (prompt.length < 4 || prompt.length > 600) {
-        return response({ error: "Enter an image prompt between 4 and 600 characters." }, 400, allowed);
-      }
-      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-      const day = Math.floor(Date.now() / 86400000);
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + ":" + day));
-      const ipHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-      const rateKey = "image-rate:" + ipHash;
-      const used = Number(await env.SESSIONS.get(rateKey) || "0");
-      if (used >= 5) return response({ error: "Daily image limit reached for this network. Try again tomorrow." }, 429, allowed);
-      await env.SESSIONS.put(rateKey, String(used + 1), { expirationTtl: 86400 });
-      try {
-        const generated = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, num_steps: 4 });
-        const image = typeof generated?.image === "string" ? generated.image : "";
-        if (!image) return response({ error: "The image model did not return image data. Please try another prompt." }, 502, allowed);
-        return response({ image, mimeType: "image/png", model: "@cf/black-forest-labs/flux-1-schnell" }, 200, allowed);
-      } catch (error) {
-        return response({ error: "Image generation failed: " + String(error?.message || "Workers AI error").slice(0, 220) }, 502, allowed);
-      }
-    }
-
     // Secure server-side proxy for the Sandeep AI Gateway. The API key is a Worker secret.
     if (url.pathname === "/api/ai" && request.method === "POST") {
       const gatewayKey = env.SANDEEP_AI_GATEWAY_API_KEY;
