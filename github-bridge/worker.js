@@ -1,5 +1,63 @@
 const GITHUB_API = "https://api.github.com";
 const SESSION_TTL = 60 * 60 * 24 * 7;
+const GENERATED_ANDROID_WORKFLOW = [
+  "name: Build Android APK",
+  "",
+  "on:",
+  "  push:",
+  "    branches: [main]",
+  "  workflow_dispatch:",
+  "",
+  "permissions:",
+  "  contents: read",
+  "",
+  "concurrency:",
+  "  group: generated-apk-\u0024{{ github.ref }}",
+  "  cancel-in-progress: true",
+  "",
+  "jobs:",
+  "  build:",
+  "    runs-on: ubuntu-latest",
+  "    steps:",
+  "      - uses: actions/checkout@v4",
+  "      - uses: actions/setup-node@v4",
+  "        with:",
+  "          node-version: 20",
+  "      - uses: actions/setup-java@v4",
+  "        with:",
+  "          distribution: temurin",
+  "          java-version: '17'",
+  "      - uses: android-actions/setup-android@v3",
+  "        with:",
+  "          cmdline-tools-version: latest",
+  "          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'",
+  "      - name: Prepare web app and Capacitor config",
+  "        run: |",
+  "          test -f index.html || (echo 'index.html is required to build an APK' && exit 1)",
+  "          mkdir -p www",
+  "          find . -mindepth 1 -maxdepth 1 ! -name '.git' ! -name '.github' ! -name 'android' ! -name 'node_modules' ! -name 'www' ! -name 'package.json' ! -name 'package-lock.json' ! -name 'capacitor.config.*' -exec cp -R {} www/ \\;",
+  "          APP_NAME=\u0024{GITHUB_REPOSITORY#*/}",
+  "          APP_SUFFIX=\u0024(echo \u0024APP_NAME | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')",
+  "          printf '{\"name\":\"generated-app\",\"version\":\"1.0.0\",\"private\":true}\\n' > package.json",
+  "          printf '{\"appId\":\"com.sandeep.app%s\",\"appName\":\"%s\",\"webDir\":\"www\"}\\n' \u0024APP_SUFFIX \u0024APP_NAME > capacitor.config.json",
+  "      - name: Install Capacitor",
+  "        run: npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0",
+  "      - name: Create and sync Android project",
+  "        run: |",
+  "          npx cap add android",
+  "          npx cap sync android",
+  "      - name: Build debug APK",
+  "        working-directory: android",
+  "        run: |",
+  "          chmod +x ./gradlew",
+  "          ./gradlew assembleDebug",
+  "      - uses: actions/upload-artifact@v4",
+  "        with:",
+  "          name: generated-app-debug-apk",
+  "          path: android/app/build/outputs/apk/debug/*.apk",
+  "          if-no-files-found: error",
+  "          retention-days: 14"
+].join("\\n");
 
 function headers(origin) {
   return {
@@ -220,8 +278,9 @@ export default {
             !body.files || typeof body.files !== "object" || Array.isArray(body.files)) {
           return response({ error: "owner, repo and a files object are required" }, 400, allowed);
         }
-        const entries = Object.entries(body.files);
-        if (!entries.length || entries.length > 60) return response({ error: "Push between 1 and 60 files at a time" }, 400, allowed);
+        const filesToPush = { ...body.files, ".github/workflows/build-android.yml": GENERATED_ANDROID_WORKFLOW };
+        const entries = Object.entries(filesToPush);
+        if (!entries.length || entries.length > 60) return response({ error: "Push up to 59 project files at a time; the Android build workflow is added automatically" }, 400, allowed);
         let totalBytes = 0;
         for (const [path, content] of entries) {
           if (typeof path !== "string" || !path || path.startsWith("/") || path.split("/").includes("..") ||
@@ -247,7 +306,12 @@ export default {
           if (result.error) return response({ error: "GitHub rejected " + path + ": " + result.error, committed: committed.length, files: committed }, result.status, allowed);
           committed.push({ path, sha: result.content?.sha, html_url: result.content?.html_url });
         }
-        return response({ ok: true, files_committed: committed.length, files: committed }, 200, allowed);
+        const repoInfo = await github("/repos/" + body.owner + "/" + body.repo, token);
+        const branch = body.branch || repoInfo.default_branch || "main";
+        const apkDispatch = await github("/repos/" + body.owner + "/" + body.repo + "/actions/workflows/build-android.yml/dispatches", token, {
+          method: "POST", body: JSON.stringify({ ref: branch })
+        });
+        return response({ ok: true, files_committed: committed.length, files: committed, apk_workflow_triggered: !apkDispatch.error, apk_workflow_message: apkDispatch.error || "Android APK workflow dispatched" }, 200, allowed);
       }
 
       if (url.pathname === "/api/repos" && request.method === "GET") {
