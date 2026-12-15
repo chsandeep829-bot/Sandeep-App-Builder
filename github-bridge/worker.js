@@ -57,6 +57,22 @@ export default {
       return new Response(null, { status: 204, headers: headers(allowed) });
     }
 
+    // Wildcard project hosting: each published app lives on its own isolated subdomain.
+    const publishSuffix = ".app-build.s-d.us.ci";
+    if (url.hostname.endsWith(publishSuffix)) {
+      const slug = url.hostname.slice(0, -publishSuffix.length);
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return new Response("Invalid project subdomain", { status: 404 });
+      let assetPath;
+      try { assetPath = decodeURIComponent(url.pathname.slice(1)); } catch { return new Response("Invalid path", { status: 400 }); }
+      assetPath = assetPath || "index.html";
+      if (assetPath.split("/").includes("..") || assetPath.startsWith("/")) return new Response("Invalid path", { status: 400 });
+      const asset = await env.SESSIONS.get("published:" + slug + ":" + assetPath);
+      if (asset === null) return new Response("This project has not been published.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      const ext = assetPath.split(".").pop().toLowerCase();
+      const mime = ({ html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", ico: "image/x-icon", txt: "text/plain; charset=utf-8", xml: "application/xml; charset=utf-8", woff: "font/woff", woff2: "font/woff2" })[ext] || "application/octet-stream";
+      return new Response(asset, { headers: { "Content-Type": mime, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "Cache-Control": assetPath === "index.html" ? "no-cache" : "public, max-age=300" } });
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return response({ ok: true, service: "Sandeep App Builder" }, 200, allowed);
     }
@@ -141,6 +157,38 @@ export default {
 
     if (url.pathname.startsWith("/api/")) {
       if (!token) return response({ error: "GitHub account is not connected" }, 401, allowed);
+
+      if (url.pathname === "/api/publish" && request.method === "POST") {
+        const body = await request.json().catch(() => null);
+        const slug = typeof body?.slug === "string" ? body.slug.toLowerCase() : "";
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 40 || ["www", "api", "auth", "admin", "app"].includes(slug)) {
+          return response({ error: "Choose a valid project subdomain (letters, numbers and hyphens)" }, 400, allowed);
+        }
+        if (!body.files || typeof body.files !== "object" || Array.isArray(body.files) || typeof body.files["index.html"] !== "string") {
+          return response({ error: "Project must include index.html and a files object" }, 400, allowed);
+        }
+        const entries = Object.entries(body.files);
+        if (!entries.length || entries.length > 60) return response({ error: "Publish between 1 and 60 files" }, 400, allowed);
+        let totalBytes = 0;
+        for (const [path, content] of entries) {
+          if (typeof path !== "string" || !path || path.startsWith("/") || path.split("/").includes("..") ||
+              typeof content !== "string" || content.length > 700000) return response({ error: "Invalid path or file content is too large" }, 400, allowed);
+          totalBytes += new TextEncoder().encode(content).length;
+        }
+        if (totalBytes > 4_000_000) return response({ error: "Project exceeds the 4 MB publish limit" }, 413, allowed);
+        const user = await github("/user", token);
+        if (user.error) return response({ error: "Could not verify your GitHub account" }, 401, allowed);
+        const metaKey = "published-meta:" + slug;
+        const previous = await env.SESSIONS.get(metaKey, "json");
+        if (previous && previous.owner !== user.login) return response({ error: "That subdomain is already in use. Choose another one." }, 409, allowed);
+        const nextPaths = entries.map(([path]) => path);
+        if (previous?.paths) {
+          for (const oldPath of previous.paths) if (!nextPaths.includes(oldPath)) await env.SESSIONS.delete("published:" + slug + ":" + oldPath);
+        }
+        for (const [path, content] of entries) await env.SESSIONS.put("published:" + slug + ":" + path, content);
+        await env.SESSIONS.put(metaKey, JSON.stringify({ owner: user.login, project: String(body.project || slug).slice(0, 80), paths: nextPaths, updated_at: new Date().toISOString() }));
+        return response({ ok: true, slug, url: "https://" + slug + ".app-build.s-d.us.ci", files_published: entries.length }, 200, allowed);
+      }
 
       if (url.pathname === "/api/repos" && request.method === "POST") {
         const body = await request.json().catch(() => null);
