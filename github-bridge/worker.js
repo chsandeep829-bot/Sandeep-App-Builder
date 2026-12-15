@@ -66,10 +66,14 @@ export default {
       try { assetPath = decodeURIComponent(url.pathname.slice(1)); } catch { return new Response("Invalid path", { status: 400 }); }
       assetPath = assetPath || "index.html";
       if (assetPath.split("/").includes("..") || assetPath.startsWith("/")) return new Response("Invalid path", { status: 400 });
-      const asset = await env.SESSIONS.get("published:" + slug + ":" + assetPath);
+      let asset = await env.SESSIONS.get("published:" + slug + ":" + assetPath);
+      if (asset === null && !assetPath.includes(".")) {
+        assetPath = "index.html";
+        asset = await env.SESSIONS.get("published:" + slug + ":index.html");
+      }
       if (asset === null) return new Response("This project has not been published.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       const ext = assetPath.split(".").pop().toLowerCase();
-      const mime = ({ html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", ico: "image/x-icon", txt: "text/plain; charset=utf-8", xml: "application/xml; charset=utf-8", woff: "font/woff", woff2: "font/woff2" })[ext] || "application/octet-stream";
+      const mime = ({ html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", ico: "image/x-icon", txt: "text/plain; charset=utf-8", xml: "application/xml; charset=utf-8", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", webmanifest: "application/manifest+json", mp4: "video/mp4" })[ext] || "application/octet-stream";
       return new Response(asset, { headers: { "Content-Type": mime, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "Cache-Control": assetPath === "index.html" ? "no-cache" : "public, max-age=300" } });
     }
 
@@ -164,7 +168,7 @@ export default {
         if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 40 || ["www", "api", "auth", "admin", "app"].includes(slug)) {
           return response({ error: "Choose a valid project subdomain (letters, numbers and hyphens)" }, 400, allowed);
         }
-        if (!body.files || typeof body.files !== "object" || Array.isArray(body.files) || typeof body.files["index.html"] !== "string") {
+        if (!body || !body.files || typeof body.files !== "object" || Array.isArray(body.files) || typeof body.files["index.html"] !== "string") {
           return response({ error: "Project must include index.html and a files object" }, 400, allowed);
         }
         const entries = Object.entries(body.files);
