@@ -123,6 +123,22 @@ export default {
       });
     }
 
+    // Secure server-side proxy for the Sandeep AI Gateway. The API key is a Worker secret.
+    if (url.pathname === "/api/ai" && request.method === "POST") {
+      const gatewayKey = env.SANDEEP_AI_GATEWAY_API_KEY;
+      if (!gatewayKey) return response({ error: "Sandeep AI Gateway key is not configured on the server" }, 503, allowed);
+      const body = await request.json().catch(() => null);
+      if (!body || !Array.isArray(body.messages) || !body.messages.length) {
+        return response({ error: "A valid messages array is required" }, 400, allowed);
+      }
+      const upstream = await fetch(env.SANDEEP_AI_GATEWAY_URL || "https://sandeep-ai-gateway.fancy-sunset-3893.workers.dev/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + gatewayKey },
+        body: JSON.stringify({ model: body.model || "auto", messages: body.messages, temperature: body.temperature ?? 0.2, ...(body.max_tokens ? { max_tokens: body.max_tokens } : {}), ...(body.stream ? { stream: true } : {}) })
+      });
+      return new Response(upstream.body, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("Content-Type") || "application/json", ...headers(allowed), "Cache-Control": "no-store" } });
+    }
+
     if (url.pathname.startsWith("/api/")) {
       if (!token) return response({ error: "GitHub account is not connected" }, 401, allowed);
 
