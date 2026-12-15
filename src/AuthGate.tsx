@@ -1,9 +1,11 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import {
   GithubAuthProvider, GoogleAuthProvider, createUserWithEmailAndPassword,
   onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword,
-  signInWithPopup, signOut, User
+  signInWithPopup, signOut
 } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import { auth } from './firebase';
 import { Bot, Github, LockKeyhole, Mail, Sparkles } from 'lucide-react';
 
