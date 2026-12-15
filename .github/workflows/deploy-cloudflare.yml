@@ -53,6 +53,27 @@ jobs:
           test "$GH_APP_ORIGIN" = "https://app-build.s-d.us.ci" || (echo "GH_APP_ORIGIN must be https://app-build.s-d.us.ci"; exit 1)
           wrangler deploy --var "GH_CLIENT_ID:$GH_CLIENT_ID" --var "GH_APP_ORIGIN:$GH_APP_ORIGIN"
 
+      - name: Configure wildcard project subdomains
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CF_ZONE_ID" || (echo "Missing CF_ZONE_ID secret. Add the zone ID for s-d.us.ci."; exit 1)
+          API="https://api.cloudflare.com/client/v4"
+          DNS_LIST=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/zones/$CF_ZONE_ID/dns_records?type=CNAME&name=*.app-build.s-d.us.ci")
+          DNS_ID=$(echo "$DNS_LIST" | jq -r '.result[0].id // empty')
+          DNS_BODY='{"type":"CNAME","name":"*.app-build.s-d.us.ci","content":"app-build.s-d.us.ci","proxied":true,"ttl":1}'
+          if [ -n "$DNS_ID" ]; then
+            curl -fsS -X PUT "$API/zones/$CF_ZONE_ID/dns_records/$DNS_ID" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$DNS_BODY" | jq -e '.success == true' >/dev/null
+          else
+            curl -fsS -X POST "$API/zones/$CF_ZONE_ID/dns_records" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$DNS_BODY" | jq -e '.success == true' >/dev/null
+          fi
+          ROUTES=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/zones/$CF_ZONE_ID/workers/routes")
+          if ! echo "$ROUTES" | jq -e '.result[]? | select(.pattern == "*.app-build.s-d.us.ci/*" and .script == "sandeep-app-builder")' >/dev/null; then
+            curl -fsS -X POST "$API/zones/$CF_ZONE_ID/workers/routes" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data '{"pattern":"*.app-build.s-d.us.ci/*","script":"sandeep-app-builder"}' | jq -e '.success == true' >/dev/null
+          fi
+
       - name: Store Sandeep AI Gateway key in Worker
         working-directory: github-bridge
         env:
