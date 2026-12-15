@@ -7,8 +7,7 @@ An AI-assisted web app builder by **Sandeep Developments**.
 - AI chat connected to the Sandeep AI Gateway (OpenAI-compatible Chat Completions)
 - Prompt-to-app generation and chat-based edits through Sandeep AI Gateway
 - Multi-file HTML/CSS/JavaScript workspace, editor and live preview
-- AI image studio powered by Cloudflare Workers AI Flux Schnell, with generated-image gallery, downloads and insert-into-app action
-- Project details dashboard with file sizes, line counts, generated image inventory and workspace actions
+- Project details dashboard with file sizes, line counts and workspace actions
 - Browser-side multi-project workspace: create, switch, rename and automatically save separate projects
 - Conversation-aware AI edits that retain recent chat context
 - Project export
@@ -83,4 +82,4 @@ GitHub Actions creates the Capacitor Android project during each APK workflow ru
 
 ## Current limitations
 
-The subdomain publishing service stores project source files in the configured Worker KV namespace. It is intended for small static HTML/CSS/JavaScript projects (up to 4 MB and 60 files per project). Projects that need server-side APIs, databases, npm package builds, or backend services need a separate deployment target. The browser editor and preview are optimized for static web apps. Image generation uses the Cloudflare Workers AI binding (`AI`) and the Flux Schnell model; the Worker enforces a limit of five image requests per IP per day. Cloudflare Workers AI availability and usage are subject to the Cloudflare account's current AI allowance and billing settings. Generated images are saved in the current browser project and can be inserted into the HTML as embedded data URLs; download important images because browser storage is limited.
+The subdomain publishing service stores project source files in the configured Worker KV namespace. It is intended for small static HTML/CSS/JavaScript projects (up to 4 MB and 60 files per project). Projects that need server-side APIs, databases, npm package builds, or backend services need a separate deployment target. The browser editor and preview are optimized for static web apps.
