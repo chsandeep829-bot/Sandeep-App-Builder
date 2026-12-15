@@ -19,7 +19,7 @@ function makePreview(files:ProjectFiles){
  return html;
 }
 export default function App(){
- const [files,setFiles]=useState<ProjectFiles>(()=>{try{const saved=localStorage.getItem('sandeep-builder-files');return saved?JSON.parse(saved):initialFiles;}catch{return initialFiles;}});
+ const [files,setFiles]=useState<ProjectFiles>(()=>{try{const activeName=localStorage.getItem('sandeep-builder-active-project')||'My First App';const saved=readSavedProjects().find(p=>p.name===activeName);if(saved)return saved.files;const legacy=localStorage.getItem('sandeep-builder-files');return legacy?JSON.parse(legacy):initialFiles;}catch{return initialFiles;}});
  const [savedProjects,setSavedProjects]=useState<SavedProject[]>(()=>readSavedProjects());
  const [active,setActive]=useState('index.html'),[prompt,setPrompt]=useState('');
  const [messages,setMessages]=useState<Msg[]>([{role:'assistant',content:'Welcome! Your project now supports separate HTML, CSS and JavaScript files. Select a file to edit, preview your app, or ask me to make changes.'}]);
