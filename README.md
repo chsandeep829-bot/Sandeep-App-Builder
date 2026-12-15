@@ -7,7 +7,9 @@ An AI-assisted web app builder by **Sandeep Developments**.
 - AI chat connected to the Sandeep AI Gateway (OpenAI-compatible Chat Completions)
 - Prompt-to-app generation and chat-based edits through Sandeep AI Gateway
 - Multi-file HTML/CSS/JavaScript workspace, editor and live preview
-- Browser-side project persistence and project export
+- Browser-side multi-project workspace: create, switch, rename and automatically save separate projects
+- Conversation-aware AI edits that retain recent chat context
+- Project export
 - GitHub OAuth, repository listing/creation, and multi-file push
 - Publish project files to an account-verified `*.app-build.s-d.us.ci` subdomain
 - Capacitor Android wrapper generated in GitHub Actions with downloadable debug APK artifact
