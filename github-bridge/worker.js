@@ -142,6 +142,62 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       if (!token) return response({ error: "GitHub account is not connected" }, 401, allowed);
 
+      if (url.pathname === "/api/repos" && request.method === "POST") {
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body.name !== "string" || !/^[A-Za-z0-9._-]{1,100}$/.test(body.name)) {
+          return response({ error: "A valid repository name is required" }, 400, allowed);
+        }
+        const created = await github("/user/repos", token, {
+          method: "POST",
+          body: JSON.stringify({
+            name: body.name,
+            description: typeof body.description === "string" ? body.description.slice(0, 300) : "Built with Sandeep App Builder",
+            private: body.private !== false,
+            auto_init: true
+          })
+        });
+        return response(created.error ? created : {
+          id: created.id, full_name: created.full_name, name: created.name,
+          private: created.private, default_branch: created.default_branch, html_url: created.html_url
+        }, created.error ? created.status : 201, allowed);
+      }
+
+      if (url.pathname === "/api/push" && request.method === "POST") {
+        const body = await request.json().catch(() => null);
+        if (!body || !/^[\\w.-]+$/.test(body.owner || "") || !/^[\\w.-]+$/.test(body.repo || "") ||
+            !body.files || typeof body.files !== "object" || Array.isArray(body.files)) {
+          return response({ error: "owner, repo and a files object are required" }, 400, allowed);
+        }
+        const entries = Object.entries(body.files);
+        if (!entries.length || entries.length > 60) return response({ error: "Push between 1 and 60 files at a time" }, 400, allowed);
+        let totalBytes = 0;
+        for (const [path, content] of entries) {
+          if (typeof path !== "string" || !path || path.startsWith("/") || path.split("/").includes("..") ||
+              typeof content !== "string" || content.length > 700000) {
+            return response({ error: "Invalid path or file content is too large" }, 400, allowed);
+          }
+          totalBytes += new TextEncoder().encode(content).length;
+        }
+        if (totalBytes > 4_000_000) return response({ error: "Project exceeds the 4 MB push limit" }, 413, allowed);
+        const committed = [];
+        for (const [path, content] of entries) {
+          const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+          const base = "/repos/" + body.owner + "/" + body.repo + "/contents/" + encodedPath;
+          const current = await github(base, token);
+          if (current.error && current.status !== 404) return response({ error: "Could not read " + path + ": " + current.error }, current.status, allowed);
+          const payload = {
+            message: (typeof body.message === "string" && body.message.trim() ? body.message.trim() : "Update from Sandeep App Builder").slice(0, 120),
+            content: btoa(unescape(encodeURIComponent(content)))
+          };
+          if (body.branch) payload.branch = body.branch;
+          if (!current.error && current.sha) payload.sha = current.sha;
+          const result = await github(base, token, { method: "PUT", body: JSON.stringify(payload) });
+          if (result.error) return response({ error: "GitHub rejected " + path + ": " + result.error, committed: committed.length, files: committed }, result.status, allowed);
+          committed.push({ path, sha: result.content?.sha, html_url: result.content?.html_url });
+        }
+        return response({ ok: true, files_committed: committed.length, files: committed }, 200, allowed);
+      }
+
       if (url.pathname === "/api/repos" && request.method === "GET") {
         const page = Math.max(1, Math.min(10, Number(url.searchParams.get("page") || 1)));
         const result = await github("/user/repos?sort=updated&per_page=100&page=" + page, token);
