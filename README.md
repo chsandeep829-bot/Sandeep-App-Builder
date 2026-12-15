@@ -60,3 +60,23 @@ A secure OAuth bridge starter is in `github-bridge/`. GitHub access tokens are s
 - `POST /api/commit` — creates or updates a repository file.
 
 The OAuth App currently requests `repo` and `read:user` scopes so private repositories can be accessed and commits can be written. Users should authorize only an account they control. This is a backend starter; the React interface is not yet wired to these endpoints, and the Worker has not been deployed or live-tested. Add rate limits and production monitoring before public launch.
+
+
+## Cloudflare deployment with GitHub Actions
+
+The `.github/workflows/deploy-cloudflare.yml` workflow builds the Vite frontend, deploys it to Cloudflare Pages (project name `sandeep-app-builder`), and deploys the GitHub OAuth bridge Worker (name `sandeep-app-builder-github`). It runs on pushes to `main` and can also be started manually from Actions.
+
+### Required GitHub Actions secrets
+
+- `CF_API_TOKEN`: Cloudflare API token with Account permissions for Workers Scripts (Edit), Cloudflare Pages (Edit), Workers KV Storage (Edit), and Account Settings (Read).
+- `CF_ACCOUNT_ID`: Cloudflare account ID.
+- `CF_KV_NAMESPACE_ID`: ID of a KV namespace created for the OAuth bridge sessions.
+- `GH_CLIENT_ID`: GitHub OAuth App Client ID.
+- `GH_CLIENT_SECRET`: GitHub OAuth App Client Secret.
+- `GH_APP_ORIGIN`: exact frontend origin, initially `https://sandeep-app-builder.pages.dev` unless a custom domain is configured.
+
+Create a Cloudflare KV namespace (for example, `sandeep-app-builder-sessions`) and save its namespace ID as `CF_KV_NAMESPACE_ID`. Do not commit credentials or the namespace ID to source control.
+
+After the first successful deployment, the backend URL is `https://sandeep-app-builder-github.<your-workers-subdomain>.workers.dev`. Set the GitHub OAuth App's Authorization callback URL to that URL plus `/auth/callback`. The Worker derives this callback URL from its own request origin unless `GH_CALLBACK_URL` is configured.
+
+The deployment workflow does not make the React frontend's GitHub controls live by itself; frontend-to-Worker integration and end-to-end OAuth testing are a separate step.
