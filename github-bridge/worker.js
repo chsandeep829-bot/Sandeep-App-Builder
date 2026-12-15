@@ -1,0 +1,147 @@
+const GITHUB_API = "https://api.github.com";
+const SESSION_TTL = 60 * 60 * 24 * 7;
+
+function headers(origin) {
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Vary": "Origin"
+  };
+}
+function response(data, status, origin) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers(origin) }
+  });
+}
+function cookie(request, name) {
+  const raw = request.headers.get("Cookie") || "";
+  const item = raw.split(";").map(x => x.trim()).find(x => x.startsWith(name + "="));
+  return item ? item.slice(name.length + 1) : "";
+}
+function randomToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+async function github(path, token, init = {}) {
+  const res = await fetch(GITHUB_API + path, {
+    ...init,
+    headers: {
+      "Accept": "application/vnd.github+json",
+      "Authorization": "Bearer " + token,
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(init.headers || {})
+    }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return { error: data.message || "GitHub request failed", status: res.status };
+  return data;
+}
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "";
+    const allowed = env.APP_ORIGIN;
+    if (!allowed || origin !== allowed) return new Response("Origin not allowed", { status: 403 });
+    if (request.method === "OPTIONS") return new Response(null, { headers: headers(allowed) });
+    const url = new URL(request.url);
+
+    if (url.pathname === "/health") return response({ ok: true, service: "Sandeep App Builder GitHub Bridge" }, 200, allowed);
+
+    if (url.pathname === "/auth/login" && request.method === "GET") {
+      const state = randomToken();
+      const authorize = new URL("https://github.com/login/oauth/authorize");
+      authorize.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
+      authorize.searchParams.set("redirect_uri", env.GITHUB_CALLBACK_URL);
+      authorize.searchParams.set("scope", "repo read:user");
+      authorize.searchParams.set("state", state);
+      return new Response(null, {
+        status: 302,
+        headers: {
+          ...headers(allowed),
+          "Location": authorize.toString(),
+          "Set-Cookie": "github_oauth_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/callback; Max-Age=600"
+        }
+      });
+    }
+
+    if (url.pathname === "/auth/callback" && request.method === "GET") {
+      const state = url.searchParams.get("state") || "";
+      const code = url.searchParams.get("code") || "";
+      if (!state || state !== cookie(request, "github_oauth_state") || !code) return response({ error: "Invalid OAuth state or missing code" }, 400, allowed);
+      const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code })
+      });
+      const tokenData = await tokenRes.json();
+      if (!tokenData.access_token) return response({ error: "GitHub authorization failed" }, 401, allowed);
+      const session = randomToken();
+      await env.SESSIONS.put("session:" + session, tokenData.access_token, { expirationTtl: SESSION_TTL });
+      return new Response(null, {
+        status: 302,
+        headers: {
+          "Location": allowed + "/?github=connected",
+          "Set-Cookie": [
+            "sandeep_github_session=" + session + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + SESSION_TTL,
+            "github_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/auth/callback; Max-Age=0"
+          ]
+        }
+      });
+    }
+
+    const session = cookie(request, "sandeep_github_session");
+    const token = session ? await env.SESSIONS.get("session:" + session) : null;
+    if (url.pathname === "/auth/status" && request.method === "GET") {
+      if (!token) return response({ connected: false }, 200, allowed);
+      const user = await github("/user", token);
+      if (user.error) return response({ connected: false }, 200, allowed);
+      return response({ connected: true, user: { login: user.login, name: user.name, avatar_url: user.avatar_url } }, 200, allowed);
+    }
+    if (url.pathname === "/auth/logout" && request.method === "POST") {
+      if (session) await env.SESSIONS.delete("session:" + session);
+      return new Response(JSON.stringify({ connected: false }), {
+        headers: { "Content-Type": "application/json", ...headers(allowed), "Set-Cookie": "sandeep_github_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0" }
+      });
+    }
+    if (!token) return response({ error: "GitHub account is not connected" }, 401, allowed);
+
+    if (url.pathname === "/api/repos" && request.method === "GET") {
+      const page = Math.max(1, Math.min(10, Number(url.searchParams.get("page") || 1)));
+      const result = await github("/user/repos?sort=updated&per_page=100&page=" + page, token);
+      return response(result.error ? result : result.map(r => ({
+        id: r.id, full_name: r.full_name, name: r.name, private: r.private,
+        default_branch: r.default_branch, html_url: r.html_url, updated_at: r.updated_at
+      })), result.error ? result.status : 200, allowed);
+    }
+
+    if (url.pathname === "/api/file" && request.method === "GET") {
+      const owner = url.searchParams.get("owner"), repo = url.searchParams.get("repo");
+      const path = url.searchParams.get("path") || "";
+      const ref = url.searchParams.get("ref") || "";
+      if (!owner || !repo || !path || path.includes("..")) return response({ error: "owner, repo and safe path are required" }, 400, allowed);
+      const q = new URLSearchParams(); if (ref) q.set("ref", ref);
+      const result = await github("/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) + "/contents/" + path.split("/").map(encodeURIComponent).join("/") + (q.size ? "?" + q : ""), token);
+      return response(result, result.error ? result.status : 200, allowed);
+    }
+
+    if (url.pathname === "/api/commit" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      if (!body || !/^[\w.-]+$/.test(body.owner || "") || !/^[\w.-]+$/.test(body.repo || "") ||
+          typeof body.path !== "string" || !body.path || body.path.startsWith("/") || body.path.split("/").includes("..") ||
+          typeof body.content !== "string" || typeof body.message !== "string" || !body.message.trim()) {
+        return response({ error: "Invalid commit request" }, 400, allowed);
+      }
+      const payload = { message: body.message, content: btoa(unescape(encodeURIComponent(body.content))) };
+      if (body.branch) payload.branch = body.branch;
+      if (body.sha) payload.sha = body.sha;
+      const result = await github("/repos/" + body.owner + "/" + body.repo + "/contents/" + body.path.split("/").map(encodeURIComponent).join("/"), token, {
+        method: "PUT", body: JSON.stringify(payload)
+      });
+      return response(result.error ? result : { commit: result.commit, content: result.content }, result.error ? result.status : 200, allowed);
+    }
+    return response({ error: "Not found" }, 404, allowed);
+  }
+};
