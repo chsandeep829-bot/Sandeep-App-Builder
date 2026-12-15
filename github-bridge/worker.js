@@ -44,7 +44,7 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
     const allowed = env.APP_ORIGIN;
-    if (!allowed || origin !== allowed) return new Response("Origin not allowed", { status: 403 });
+    if (!allowed || (origin !== allowed && !(new URL(request.url).pathname === "/auth/callback" && !origin))) return new Response("Origin not allowed", { status: 403 });
     if (request.method === "OPTIONS") return new Response(null, { headers: headers(allowed) });
     const url = new URL(request.url);
 
@@ -84,10 +84,7 @@ export default {
         status: 302,
         headers: {
           "Location": allowed + "/?github=connected",
-          "Set-Cookie": [
-            "sandeep_github_session=" + session + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + SESSION_TTL,
-            "github_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/auth/callback; Max-Age=0"
-          ]
+          "Set-Cookie": "sandeep_github_session=" + session + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + SESSION_TTL
         }
       });
     }
