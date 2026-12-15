@@ -1,0 +1,79 @@
+name: Deploy Sandeep App Builder to Cloudflare
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-production
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Install Wrangler
+        run: npm install --global wrangler
+
+      - name: Create Pages project if needed
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: wrangler pages project create sandeep-app-builder --production-branch main
+
+      - name: Deploy frontend to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: wrangler pages deploy dist --project-name sandeep-app-builder --branch main
+
+      - name: Configure Worker KV namespace
+        working-directory: github-bridge
+        env:
+          CF_KV_NAMESPACE_ID: ${{ secrets.CF_KV_NAMESPACE_ID }}
+        run: |
+          test -n "$CF_KV_NAMESPACE_ID" || (echo "Missing CF_KV_NAMESPACE_ID secret"; exit 1)
+          sed -i "s/REPLACE_WITH_YOUR_KV_NAMESPACE_ID/$CF_KV_NAMESPACE_ID/" wrangler.toml
+
+      - name: Deploy GitHub OAuth backend
+        working-directory: github-bridge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          GH_CLIENT_ID: ${{ secrets.GH_CLIENT_ID }}
+          GH_CALLBACK_URL: ${{ secrets.GH_CALLBACK_URL }}
+          GH_APP_ORIGIN: ${{ secrets.GH_APP_ORIGIN }}
+        run: |
+          test -n "$GH_CLIENT_ID" || (echo "Missing GH_CLIENT_ID secret"; exit 1)
+          test -n "$GH_CALLBACK_URL" || (echo "Missing GH_CALLBACK_URL secret"; exit 1)
+          test -n "$GH_APP_ORIGIN" || (echo "Missing GH_APP_ORIGIN secret"; exit 1)
+          wrangler deploy --var "GH_CLIENT_ID:$GH_CLIENT_ID" --var "GH_CALLBACK_URL:$GH_CALLBACK_URL" --var "GH_APP_ORIGIN:$GH_APP_ORIGIN"
+
+      - name: Store GitHub OAuth client secret in Worker
+        working-directory: github-bridge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          GH_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
+        run: |
+          test -n "$GH_CLIENT_SECRET" || (echo "Missing GH_CLIENT_SECRET secret"; exit 1)
+          printf '%s' "$GH_CLIENT_SECRET" | wrangler secret put GH_CLIENT_SECRET
