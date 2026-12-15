@@ -57,7 +57,7 @@ const GENERATED_ANDROID_WORKFLOW = [
   "          path: android/app/build/outputs/apk/debug/*.apk",
   "          if-no-files-found: error",
   "          retention-days: 14"
-].join("\\n");
+].join("\n");
 
 function headers(origin) {
   return {
