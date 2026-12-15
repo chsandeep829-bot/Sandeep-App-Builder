@@ -24,27 +24,11 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install dependencies
+      - name: Install frontend dependencies
         run: npm install
 
       - name: Build frontend
         run: npm run build
-
-      - name: Install Wrangler
-        run: npm install --global wrangler
-
-      - name: Create Pages project if needed
-        continue-on-error: true
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-        run: wrangler pages project create sandeep-app-builder --production-branch main
-
-      - name: Deploy frontend to Cloudflare Pages
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-        run: wrangler pages deploy dist --project-name sandeep-app-builder --branch main
 
       - name: Configure Worker KV namespace
         working-directory: github-bridge
@@ -54,7 +38,10 @@ jobs:
           test -n "$CF_KV_NAMESPACE_ID" || (echo "Missing CF_KV_NAMESPACE_ID secret"; exit 1)
           sed -i "s/REPLACE_WITH_YOUR_KV_NAMESPACE_ID/$CF_KV_NAMESPACE_ID/" wrangler.toml
 
-      - name: Deploy GitHub OAuth backend
+      - name: Install Wrangler
+        run: npm install --global wrangler
+
+      - name: Deploy single-origin app
         working-directory: github-bridge
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -63,7 +50,7 @@ jobs:
           GH_APP_ORIGIN: ${{ secrets.GH_APP_ORIGIN }}
         run: |
           test -n "$GH_CLIENT_ID" || (echo "Missing GH_CLIENT_ID secret"; exit 1)
-          test -n "$GH_APP_ORIGIN" || (echo "Missing GH_APP_ORIGIN secret"; exit 1)
+          test "$GH_APP_ORIGIN" = "https://app-build.s-d.us.ci" || (echo "GH_APP_ORIGIN must be https://app-build.s-d.us.ci"; exit 1)
           wrangler deploy --var "GH_CLIENT_ID:$GH_CLIENT_ID" --var "GH_APP_ORIGIN:$GH_APP_ORIGIN"
 
       - name: Store GitHub OAuth client secret in Worker
