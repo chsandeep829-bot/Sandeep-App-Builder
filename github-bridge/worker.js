@@ -43,7 +43,7 @@ async function github(path, token, init = {}) {
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
-    const allowed = env.APP_ORIGIN;
+    const allowed = env.GH_APP_ORIGIN || env.APP_ORIGIN;
     if (!allowed || (origin !== allowed && !(new URL(request.url).pathname === "/auth/callback" && !origin))) return new Response("Origin not allowed", { status: 403 });
     if (request.method === "OPTIONS") return new Response(null, { headers: headers(allowed) });
     const url = new URL(request.url);
@@ -53,8 +53,8 @@ export default {
     if (url.pathname === "/auth/login" && request.method === "GET") {
       const state = randomToken();
       const authorize = new URL("https://github.com/login/oauth/authorize");
-      authorize.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
-      authorize.searchParams.set("redirect_uri", env.GITHUB_CALLBACK_URL);
+      authorize.searchParams.set("client_id", (env.GH_CLIENT_ID || env.GITHUB_CLIENT_ID));
+      authorize.searchParams.set("redirect_uri", (env.GH_CALLBACK_URL || env.GITHUB_CALLBACK_URL));
       authorize.searchParams.set("scope", "repo read:user");
       authorize.searchParams.set("state", state);
       return new Response(null, {
@@ -74,7 +74,7 @@ export default {
       const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
         method: "POST",
         headers: { "Accept": "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code })
+        body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GH_CLIENT_SECRET || env.GITHUB_CLIENT_SECRET, code })
       });
       const tokenData = await tokenRes.json();
       if (!tokenData.access_token) return response({ error: "GitHub authorization failed" }, 401, allowed);
