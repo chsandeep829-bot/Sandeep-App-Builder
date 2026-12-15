@@ -54,7 +54,7 @@ export default {
       const state = randomToken();
       const authorize = new URL("https://github.com/login/oauth/authorize");
       authorize.searchParams.set("client_id", (env.GH_CLIENT_ID || env.GITHUB_CLIENT_ID));
-      authorize.searchParams.set("redirect_uri", (env.GH_CALLBACK_URL || env.GITHUB_CALLBACK_URL));
+      authorize.searchParams.set("redirect_uri", (env.GH_CALLBACK_URL || env.GITHUB_CALLBACK_URL || (new URL(request.url).origin + "/auth/callback")));
       authorize.searchParams.set("scope", "repo read:user");
       authorize.searchParams.set("state", state);
       return new Response(null, {
