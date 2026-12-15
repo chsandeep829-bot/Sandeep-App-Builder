@@ -10,3 +10,6 @@ not_found_handling = "single-page-application"
 [[kv_namespaces]]
 binding = "SESSIONS"
 id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[ai]
+binding = "AI"
