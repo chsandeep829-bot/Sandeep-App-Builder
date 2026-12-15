@@ -20,7 +20,7 @@ npm run dev
 The default endpoint is:
 `https://sandeep-ai-gateway.fancy-sunset-3893.workers.dev/v1/chat/completions`
 
-Open Settings in the app to change the endpoint or provide an optional API key. Do not commit API keys or share them in public issues. For a public production app, AI credentials should be proxied through a protected backend rather than embedded in frontend code.
+The app sends requests to the same-origin `/api/ai` Worker route. The Worker forwards them to the gateway using the `SANDEEP_AI_GATEWAY_API_KEY` secret. The browser never receives the key.
 
 ## Single-URL Cloudflare deployment
 
@@ -45,6 +45,7 @@ Add these under **Repository → Settings → Secrets and variables → Actions 
 - `GH_CLIENT_ID`: GitHub OAuth App Client ID.
 - `GH_CLIENT_SECRET`: GitHub OAuth App Client Secret.
 - `GH_APP_ORIGIN`: exactly `https://app-build.s-d.us.ci`.
+- `SANDEEP_AI_GATEWAY_API_KEY`: the API key for your Sandeep AI Gateway. The deploy workflow stores it as a Cloudflare Worker secret; it is never embedded in frontend files.
 
 Create a KV namespace in Cloudflare named `sandeep-app-builder-sessions` and put its ID in `CF_KV_NAMESPACE_ID`.
 
